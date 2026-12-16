@@ -256,7 +256,7 @@ function App() {
       <header className="bg-white/80 p-4">
         <div className="h-fit items-center flex flex-col justify-between sm:flex-row">
           <img
-            src="photo_2026-12-15_20-12-10.png"
+            src="/photo_2026-12-15_20-12-10.png"
             alt="лого"
             className="w-18 rounded-2xl"
           />
