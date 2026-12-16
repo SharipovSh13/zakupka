@@ -17,7 +17,7 @@ import React from "react";
 
 function Purchase() {
   return (
-    <div className="relative max-w-3xl m-auto mt-4 px-4 mb-5">
+    <div className="relative max-w-3xl m-auto mt-4 mb-4 px-4">
       <div className="bg-gradient-to-br from-green-50 to-emerald-100 border border-green-200 rounded-2xl p-5 shadow-md shadow-green-600/10">
         <div className="flex gap-4">
           {/* Иконка */}
