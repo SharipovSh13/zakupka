@@ -49,6 +49,9 @@ function App() {
     try {
       setLoader(true);
       const { data } = await axios.get(`${API}?sortBy=createdAt&order=desc`);
+
+      console.log(data);
+
       setOrders(data);
     } catch (error) {
       console.error(error);
@@ -72,7 +75,7 @@ function App() {
         quantity: null,
         pricePerUnit: null,
         total: null,
-        purchased: !!true,
+        purchased: !!false,
       });
       setOrders((prev) => [data, ...prev]);
       setTitle("");
@@ -260,6 +263,7 @@ function App() {
       {/* Диалог заказа */}
       {openOrder && (
         <OrderDialog
+          productName={openOrder.productName}
           order={openOrder}
           onSaved={handleSaved}
           onClose={() => setOpenId(null)}
@@ -270,8 +274,10 @@ function App() {
 }
 
 // Модалка-диалог с данными заказа
-function OrderDialog({ order, onSaved, onClose }) {
-  const [productName, setProductName] = useState(order.productName || "");
+function OrderDialog({ order, productName, onSaved, onClose }) {
+  // const [productName, setProductName] = useState(order.productName || "");
+  console.log(productName);
+
   const [quantity, setQuantity] = useState(order.quantity ?? "");
   const [pricePerUnit, setPricePerUnit] = useState(order.pricePerUnit ?? "");
   const [saving, setSaving] = useState(false);
@@ -350,7 +356,6 @@ function OrderDialog({ order, onSaved, onClose }) {
           type="text"
           placeholder="Название товара"
           value={productName}
-          onChange={(e) => setProductName(e.target.value)}
           className="w-full border border-gray-300 rounded-lg p-2 mb-2 outline-none focus:border-green-600"
         />
 
