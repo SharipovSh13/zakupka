@@ -1,16 +1,16 @@
 import axios from "axios";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 import LoadingComponent from "./components/loading";
 import Purchase from "./components/purchase";
 
 const API = "https://6a461bdaa268c8be2ce739d8.mockapi.io/fruits/zakupok";
 
-const money = (value) =>
-  `${Number(value || 0).toLocaleString("ru-RU")} ₽`;
+const money = (n) => `${Number(n).toLocaleString("ru-RU")} ₽`;
 
-const dateTime = (value) =>
-  new Date(value).toLocaleString("ru-RU", {
+// Красивое время: «16.12.2026, 17:41»
+const dateTime = (s) =>
+  new Date(s).toLocaleString("ru-RU", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -18,37 +18,9 @@ const dateTime = (value) =>
     minute: "2-digit",
   });
 
-// Убираем повторяющиеся записи с одинаковым ID.
-function uniqueById(items) {
-  const seen = new Set();
-
-  return items.filter((item) => {
-    if (item?.id == null) return true;
-
-    const id = String(item.id);
-    if (seen.has(id)) return false;
-
-    seen.add(id);
-    return true;
-  });
-}
-
-// Добавляет или обновляет запись, не создавая вторую карточку с тем же ID.
-function upsertById(items, updatedItem) {
-  if (updatedItem?.id == null) return [updatedItem, ...items];
-
-  const id = String(updatedItem.id);
-  const exists = items.some((item) => String(item.id) === id);
-
-  return exists
-    ? items.map((item) =>
-        String(item.id) === id ? updatedItem : item,
-      )
-    : [updatedItem, ...items];
-}
-
-function dateGroupTitle(value) {
-  const date = new Date(value);
+// Заголовок группы: «Сегодня», «Вчера» или «16 декабря 2026»
+function dateGroupTitle(s) {
+  const d = new Date(s);
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
@@ -58,49 +30,31 @@ function dateGroupTitle(value) {
     a.getMonth() === b.getMonth() &&
     a.getFullYear() === b.getFullYear();
 
-  if (sameDay(date, today)) return "Сегодня";
-  if (sameDay(date, yesterday)) return "Вчера";
-
-  return date.toLocaleDateString("ru-RU", {
+  if (sameDay(d, today)) return "Сегодня";
+  if (sameDay(d, yesterday)) return "Вчера";
+  return d.toLocaleDateString("ru-RU", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
 }
 
-function Spinner({ small = false }) {
-  return (
-    <span
-      aria-label="Загрузка"
-      className={`inline-block animate-spin rounded-full border-2 border-current border-r-transparent ${
-        small ? "h-4 w-4" : "h-5 w-5"
-      }`}
-    />
-  );
-}
-
 function App() {
   const [orders, setOrders] = useState([]);
   const [loader, setLoader] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
   const [title, setTitle] = useState("");
   const [openId, setOpenId] = useState(null);
-  const [errorMessage, setErrorMessage] = useState("");
 
   async function getOrders() {
     try {
       setLoader(true);
-      setErrorMessage("");
+      const { data } = await axios.get(`${API}?sortBy=createdAt&order=desc`);
 
-      const { data } = await axios.get(
-        `${API}?sortBy=createdAt&order=desc`,
-      );
+      console.log(data);
 
-      setOrders(uniqueById(Array.isArray(data) ? data : []));
+      setOrders(data);
     } catch (error) {
-      console.error("Ошибка загрузки заказов:", error);
-      setErrorMessage("Не удалось загрузить заказы. Попробуйте обновить страницу.");
+      console.error(error);
     } finally {
       setLoader(false);
     }
@@ -110,245 +64,123 @@ function App() {
     getOrders();
   }, []);
 
-  async function handleCreate(event) {
-    event.preventDefault();
-
-    const productName = title.trim();
-    if (!productName || creating) return;
+  async function handleCreate(e) {
+    e.preventDefault();
+    if (!title.trim()) return;
+    // console.log(dateGroupTitle());
 
     try {
-      setCreating(true);
-      setErrorMessage("");
-
       const { data } = await axios.post(API, {
-        productName,
+        productName: title.trim(),
         quantity: null,
         pricePerUnit: null,
         total: null,
-        purchased: false,
+        purchased: !!false,
       });
-
-      setOrders((prev) => uniqueById(upsertById(prev, data)));
+      setOrders((prev) => [data, ...prev]);
       setTitle("");
     } catch (error) {
-      console.error("Ошибка создания заказа:", error);
-      setErrorMessage("Не удалось добавить заказ. Попробуйте ещё раз.");
-    } finally {
-      setCreating(false);
+      console.error(error);
     }
   }
 
   async function deleteOrder(id) {
-    if (deletingId !== null) return;
-
     try {
-      setDeletingId(id);
-      setErrorMessage("");
-
       await axios.delete(`${API}/${id}`);
-
-      setOrders((prev) =>
-        prev.filter((order) => String(order.id) !== String(id)),
-      );
+      setOrders((prev) => prev.filter((o) => o.id !== id));
     } catch (error) {
-      console.error("Ошибка удаления заказа:", error);
-      setErrorMessage("Не удалось удалить заказ. Попробуйте ещё раз.");
-    } finally {
-      setDeletingId(null);
+      console.error(error);
     }
   }
 
-  function handleSaved(updatedOrder) {
-    setOrders((prev) => uniqueById(upsertById(prev, updatedOrder)));
+  function handleSaved(data) {
+    setOrders((prev) => [...prev.filter((x) => x.id !== data.id), data]);
     setOpenId(null);
   }
 
-  const active = useMemo(
-    () => orders.filter((order) => !order.purchased),
-    [orders],
-  );
-
-  const bought = useMemo(
-    () => orders.filter((order) => order.purchased),
-    [orders],
-  );
-
-  const totalSum = useMemo(
-    () =>
-      bought.reduce(
-        (sum, order) => sum + Number(order.total || 0),
-        0,
-      ),
-    [bought],
-  );
-
-  const openOrder = orders.find(
-    (order) => String(order.id) === String(openId),
-  );
-
-  const grouped = useMemo(() => {
-    const groups = {};
-
-    bought.forEach((order) => {
-      const key = dateGroupTitle(
-        order.purchasedAt || order.createdAt,
-      );
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(order);
-    });
-
-    return groups;
-  }, [bought]);
-
-  const groupKeys = useMemo(() => {
-    return Object.keys(grouped).sort((a, b) => {
-      if (a === "Сегодня") return -1;
-      if (b === "Сегодня") return 1;
-      if (a === "Вчера") return -1;
-      if (b === "Вчера") return 1;
-
-      return (
-        new Date(grouped[b][0].purchasedAt || grouped[b][0].createdAt) -
-        new Date(grouped[a][0].purchasedAt || grouped[a][0].createdAt)
-      );
-    });
-  }, [grouped]);
-
   if (loader) return <LoadingComponent />;
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="border-b border-slate-200 bg-white/90 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-          <div className="flex items-center gap-3">
-            <img
-              src="/photo_2026-12-15_20-12-10.png"
-              alt="Логотип"
-              className="h-12 w-12 rounded-2xl object-cover"
-            />
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                Закупки
-              </h1>
-              <p className="text-xs text-slate-500">
-                Учёт товаров и расходов
-              </p>
-            </div>
-          </div>
+  const active = orders.filter((o) => !o.purchased);
+  const bought = orders.filter((o) => o.purchased);
+  const totalSum = bought.reduce((acc, o) => acc + Number(o.total || 0), 0);
+  const openOrder = orders.find((o) => o.id === openId);
 
-          <div className="rounded-xl bg-green-50 px-3 py-2 text-right">
-            <p className="text-[11px] font-medium text-green-700">
-              Всего заказов
-            </p>
-            <p className="text-lg font-extrabold leading-tight text-green-800">
-              {orders.length}
-            </p>
-          </div>
+  // Группируем купленные по дате: { "Сегодня": [...], "Вчера": [...] }
+  const grouped = {};
+  for (const o of bought) {
+    const key = dateGroupTitle(o.purchasedAt || o.createdAt);
+    (grouped[key] = grouped[key] || []).push(o);
+  }
+  // Порядок групп: новые сверху
+  const groupKeys = Object.keys(grouped).sort((a, b) => {
+    if (a === "Сегодня") return -1;
+    if (b === "Сегодня") return 1;
+    if (a === "Вчера") return -1;
+    if (b === "Вчера") return 1;
+    // обе — обычные даты: сравниваем как даты
+    const [da, db] = [
+      new Date(grouped[a][0].createdAt),
+      new Date(grouped[b][0].createdAt),
+    ];
+    return db - da;
+  });
+
+  return (
+    <>
+      <header className="bg-white/80 p-4">
+        <div className="h-fit items-center flex flex-col justify-between sm:flex-row">
+          <img
+            src="/photo_2026-12-15_20-12-10.png"
+            alt="лого"
+            className="w-18 rounded-2xl"
+          />
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-7 px-4 py-6 sm:py-8">
-        {errorMessage && (
-          <div
-            role="alert"
-            className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+      <main className="p-4 max-w-3xl m-auto space-y-8">
+        {/* Добавить новый заказ */}
+        <form onSubmit={handleCreate} className="flex gap-2">
+          <input
+            type="text"
+            placeholder="Какой товар закупить?"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full border border-gray-300 rounded-lg p-2 outline-none focus:border-green-600"
+          />
+          <button
+            type="submit"
+            className="px-5 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 whitespace-nowrap"
           >
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMessage("")}
-              className="font-bold text-red-500 hover:text-red-700"
-              aria-label="Закрыть сообщение"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+            + Заказ
+          </button>
+        </form>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <div className="mb-3">
-            <h2 className="font-bold text-slate-900">Новый заказ</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Добавьте товар, который нужно закупить.
-            </p>
-          </div>
+        <Purchase className="" />
 
-          <form onSubmit={handleCreate} className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              placeholder="Например: Огурцы"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={creating}
-              maxLength={100}
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:bg-white focus:ring-4 focus:ring-green-100 disabled:opacity-60"
-            />
-
-            <button
-              type="submit"
-              disabled={creating || !title.trim()}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-green-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {creating ? (
-                <>
-                  <Spinner small />
-                  Добавляем...
-                </>
-              ) : (
-                "+ Добавить заказ"
-              )}
-            </button>
-          </form>
-        </section>
-
-        <Purchase />
-
+        {/* Активные заказы */}
         <section>
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Нужно купить
-              </h2>
-              <p className="text-sm text-slate-500">
-                Нажмите на товар, чтобы заполнить закупку.
-              </p>
-            </div>
-            <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-bold text-green-800">
-              {active.length}
-            </span>
-          </div>
+          <h2 className="font-bold mb-3">Нужно купить ({active.length})</h2>
 
           {active.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-green-200 bg-green-50/70 px-4 py-9 text-center">
-              <div className="mb-2 text-3xl">🎉</div>
-              <p className="font-bold text-green-800">Все товары закуплены</p>
-              <p className="mt-1 text-sm text-green-700/80">
-                Новые заказы появятся здесь.
-              </p>
-            </div>
+            <p className="text-center text-gray-500 py-6">Всё закуплено ✅</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {active.map((order) => (
+              {active.map((o) => (
                 <button
-                  type="button"
-                  key={order.id}
-                  onClick={() => setOpenId(order.id)}
-                  className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-green-300 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-green-100"
+                  key={o.id}
+                  onClick={() => setOpenId(o.id)}
+                  className="group relative bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-green-400 transition-all text-left"
                 >
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-50 text-xl">
-                      🥬
-                    </span>
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">
-                      Ожидает закупки
-                    </span>
-                  </div>
-
-                  <p className="break-words pr-2 font-bold text-slate-900 transition group-hover:text-green-700">
-                    {order.productName}
+                  <p className="font-bold text-gray-800 pr-6 group-hover:text-green-700 transition-colors">
+                    {o.productName}
                   </p>
-                  <p className="mt-2 text-xs font-medium text-green-700">
-                    Заполнить данные <span aria-hidden="true">→</span>
+                  <p
+                    className={`text-xs text-gray-400 mt-1 ${o.purchased ? `text-yellow-800` : `text-red-500`}`}
+                  >
+                    {o.purchased ? "Куплено ✅" : "Ещё не куплено"}
+                  </p>
+                  <p className="text-xs text-green-600 mt-1 font-medium">
+                    Нажмите, чтобы заполнить →
                   </p>
                 </button>
               ))}
@@ -356,168 +188,144 @@ function App() {
           )}
         </section>
 
+        {/* Купленные — сгруппированы по дате */}
         {bought.length > 0 && (
           <section>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  История закупок
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Уже купленные товары по датам.
-                </p>
-              </div>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">
-                {bought.length}
-              </span>
-            </div>
+            <h2 className="font-bold mb-3 text-amber-700">
+              Куплено ({bought.length})
+            </h2>
 
-            <div className="space-y-6">
-              {groupKeys.map((key) => {
-                const dayOrders = grouped[key];
-                const daySum = dayOrders.reduce(
-                  (sum, order) => sum + Number(order.total || 0),
-                  0,
-                );
-
-                return (
-                  <div key={key}>
-                    <div className="mb-3 flex items-center justify-between px-1">
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                        {key}
-                      </h3>
-                      <span className="text-sm font-bold text-slate-700">
-                        {money(daySum)}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {dayOrders.map((order) => (
-                        <article
-                          key={order.id}
-                          className="relative flex items-center justify-between gap-3 rounded-2xl border border-amber-100 bg-white p-4 shadow-sm"
-                        >
-                          <div className="min-w-0">
-                            <div className="mb-1 flex flex-wrap items-center gap-2">
-                              <p className="break-words font-bold text-slate-900">
-                                {order.productName}
-                              </p>
-                              <span className="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-bold text-green-700">
-                                Куплено
-                              </span>
-                            </div>
-
-                            <p className="text-sm text-slate-600">
-                              {order.quantity} кг × {money(order.pricePerUnit)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-400">
-                              {dateTime(order.purchasedAt || order.createdAt)}
-                            </p>
-                          </div>
-
-                          <div className="flex shrink-0 flex-col items-end gap-3">
-                            <p className="font-extrabold text-slate-900">
-                              {money(order.total)}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => deleteOrder(order.id)}
-                              disabled={deletingId !== null}
-                              aria-label={`Удалить ${order.productName}`}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {String(deletingId) === String(order.id) ? (
-                                <>
-                                  <Spinner small />
-                                  Удаление
-                                </>
-                              ) : (
-                                "🗑 Удалить"
-                              )}
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
+            {groupKeys.map((key) => {
+              const daySum = grouped[key].reduce(
+                (acc, o) => acc + Number(o.total || 0),
+                0,
+              );
+              return (
+                <div key={key} className="mb-6">
+                  {/* Заголовок группы с суммой за день */}
+                  <div className="flex justify-between items-center mb-2 px-1">
+                    <h3 className="text-sm font-bold text-amber-700 uppercase tracking-wide">
+                      {key}
+                    </h3>
+                    <span className="text-sm font-semibold text-amber-600">
+                      {money(daySum)}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+
+                  <div className="space-y-3">
+                    {grouped[key].map((o) => (
+                      <div
+                        key={o.id}
+                        className="relative bg-amber-50 border border-amber-200 rounded-xl p-4 flex justify-between items-center"
+                      >
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteOrder(o.id);
+                          }}
+                          className="absolute top-3 right-3 text-gray-300 hover:text-red-600"
+                        >
+                          🗑
+                        </button>
+                        <div>
+                          <p className="font-bold text-amber-800 pr-6">
+                            {o.productName}
+                          </p>
+                          <p className="text-sm text-gray-600">
+                            {o.quantity} кг × {money(o.pricePerUnit)}
+                          </p>
+                          <p className="text-xs text-gray-400 mt-0.5">
+                            Куплено: {dateTime(o.purchasedAt || o.createdAt)}
+                          </p>
+                        </div>
+                        <span className="font-bold">{money(o.total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
 
             {active.length === 0 && (
-              <div className="mt-5 flex flex-col gap-2 rounded-2xl border border-green-200 bg-green-50 p-5 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-bold text-green-900">
-                    Общая сумма закупок
-                  </p>
-                  <p className="text-xs text-green-700">
-                    Сумма всех купленных товаров.
-                  </p>
-                </div>
-                <p className="text-2xl font-extrabold text-green-800">
+              <div className="mt-4 bg-green-50 border border-green-200 rounded-xl p-4 flex justify-between items-center">
+                <span className="font-bold text-green-800">
+                  Общая сумма закупок
+                </span>
+                <span className="font-bold text-xl text-green-800">
                   {money(totalSum)}
-                </p>
+                </span>
               </div>
             )}
           </section>
         )}
       </main>
 
+      {/* Диалог заказа */}
       {openOrder && (
         <OrderDialog
-          key={openOrder.id}
+          productName={openOrder.productName}
           order={openOrder}
           onSaved={handleSaved}
           onClose={() => setOpenId(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
-function OrderDialog({ order, onSaved, onClose }) {
+// Модалка-диалог с данными заказа
+function OrderDialog({ order, productName, onSaved, onClose }) {
+  // const [productName, setProductName] = useState(order.productName || "");
+  console.log(productName);
+
   const [quantity, setQuantity] = useState(order.quantity ?? "");
-  const [pricePerUnit, setPricePerUnit] = useState(
-    order.pricePerUnit ?? "",
-  );
+  const [pricePerUnit, setPricePerUnit] = useState(order.pricePerUnit ?? "");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   const total = Number(quantity || 0) * Number(pricePerUnit || 0);
-  const canSave =
-    String(quantity).trim() !== "" &&
-    String(pricePerUnit).trim() !== "" &&
-    Number(quantity) > 0 &&
-    Number(pricePerUnit) >= 0;
 
+  // async function handleSave() {
+  //   if (!productName.trim() || !quantity || !pricePerUnit) return;
+  //   setSaving(true);
+  //   try {
+  //     const { data } = await axios.put(
+  //       `${API}/${order.id}`,
+  //       {
+  //         productName: productName.trim(),
+  //         quantity: Number(quantity),
+  //         pricePerUnit: Number(pricePerUnit),
+  //         total,
+  //         purchased: true,
+  //         createdAt: new Date.toLocaleDateString("ru-RU"),
+  //       },
+  //       { headers: { "Content-Type": "application/json" } },
+  //     );
+  //     onSaved(data);
+  //   } catch (error) {
+  //     console.error(error);
+  //   } finally {
+  //     setSaving(false);
+  //   }
+  // }
   async function handleSave() {
-    // Защита от повторного нажатия, пока запрос не завершился.
-    if (saving || !canSave) return;
-
+    if (!productName.trim() || !quantity || !pricePerUnit) return;
+    setSaving(true);
     try {
-      setSaving(true);
-      setError("");
-
       const { data } = await axios.put(
         `${API}/${order.id}`,
         {
-          productName: order.productName,
+          productName: productName.trim(),
           quantity: Number(quantity),
           pricePerUnit: Number(pricePerUnit),
           total,
           purchased: true,
-          purchasedAt: new Date().toISOString(),
+          purchasedAt: new Date().toISOString(), // ← реальный момент сохранения
         },
-        {
-          headers: { "Content-Type": "application/json" },
-        },
+        { headers: { "Content-Type": "application/json" } },
       );
-
-      // Закрываем окно и обновляем список только после ответа API.
       onSaved(data);
     } catch (error) {
-      console.error("Ошибка сохранения закупки:", error);
-      setError("Не удалось сохранить данные. Проверьте интернет и попробуйте ещё раз.");
+      console.error(error);
     } finally {
       setSaving(false);
     }
@@ -525,135 +333,68 @@ function OrderDialog({ order, onSaved, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
+      className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+      onClick={onClose}
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="order-dialog-title"
-        className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl p-5 w-full max-w-md shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-green-600">
-              Оформление закупки
-            </p>
-            <h3
-              id="order-dialog-title"
-              className="mt-1 text-lg font-extrabold text-slate-900"
-            >
-              {order.productName}
-            </h3>
-          </div>
-
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="font-bold text-lg text-green-700">
+            Заказ №{order.id}
+          </h3>
           <button
-            type="button"
             onClick={onClose}
-            disabled={saving}
-            aria-label="Закрыть"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 disabled:opacity-50"
+            className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center"
           >
             ✕
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
-              Название товара
-            </label>
-            <input
-              type="text"
-              value={order.productName}
-              readOnly
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500 outline-none"
-            />
-          </div>
+        <input
+          type="text"
+          placeholder="Название товара"
+          value={productName}
+          className="w-full border border-gray-300 rounded-lg p-2 mb-2 outline-none focus:border-green-600"
+        />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-700">
-                Количество, кг
-              </label>
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                placeholder="Например, 10"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-                disabled={saving}
-                className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none transition focus:border-green-500 focus:ring-4 focus:ring-green-100 disabled:bg-slate-50"
-              />
-            </div>
+        <div className="flex gap-2 mb-4">
+          <input
+            type="number"
+            placeholder="Кг"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            className="w-full border border-gray-300 rounded-lg p-2 outline-none focus:border-green-600"
+          />
+          <input
+            type="number"
+            placeholder="Цена за кг"
+            value={pricePerUnit}
+            onChange={(e) => setPricePerUnit(e.target.value)}
+            className="w-full border border-gray-300 rounded-lg p-2 outline-none focus:border-green-600"
+          />
+        </div>
 
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-700">
-                Цена за кг, ₽
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Например, 120"
-                value={pricePerUnit}
-                onChange={(event) => setPricePerUnit(event.target.value)}
-                disabled={saving}
-                className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none transition focus:border-green-500 focus:ring-4 focus:ring-green-100 disabled:bg-slate-50"
-              />
-            </div>
-          </div>
+        <div className="flex justify-between items-center pt-3 border-t border-gray-100 mb-4">
+          <span className="text-sm text-gray-500">Сумма:</span>
+          <span className="font-bold text-lg">{money(total)}</span>
+        </div>
 
-          <div className="rounded-2xl bg-green-50 p-4">
-            <p className="text-sm font-medium text-green-700">
-              Итоговая сумма
-            </p>
-            <p className="mt-1 text-2xl font-extrabold text-green-800">
-              {money(total)}
-            </p>
-          </div>
-
-          {error && (
-            <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              Отмена
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || !canSave}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? (
-                <>
-                  <Spinner small />
-                  Сохраняю...
-                </>
-              ) : (
-                "✓ Сохранить"
-              )}
-            </button>
-          </div>
-
-          {saving && (
-            <p className="text-center text-xs text-slate-400">
-              Пожалуйста, подождите. Не закрывайте окно.
-            </p>
-          )}
+        <div className="flex gap-2">
+          <button
+            onClick={onClose}
+            className="flex-1 py-2.5 border border-gray-300 rounded-lg font-semibold text-gray-600 hover:bg-gray-50"
+          >
+            Закрыть
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="flex-1 py-2.5 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50"
+          >
+            {saving ? "Сохраняю..." : "✓ Сохранить"}
+          </button>
         </div>
       </div>
     </div>
